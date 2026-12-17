@@ -1,13 +1,18 @@
 {
-"name": "aether-chat",
-"version": "1.0.0",
-"description": "Aether messenger server for Render.com",
-"main": "server.js",
-"scripts": {
-"start": "node server.js"
-},
-"dependencies": {
-"express": "^4.21.2",
-"socket.io": "^4.8.1"
-}
+  "name": "aether-chat",
+  "version": "1.0.0",
+  "description": "Aether messenger server for Render.com",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1",
+    "bcryptjs": "^3.0.2",
+    "pg": "^8.16.3"
+  },
+  "engines": {
+    "node": ">=20"
+  }
 }
