@@ -1,0 +1,1532 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aether — Современный мессенджер</title>
+    <!-- Подключение Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Подключение шрифта Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Иконки Lucide -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Клиент Socket.IO для работы с server.js на Render.com -->
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            DEFAULT: '#5865f2',
+                            hover: '#4752c4',
+                        },
+                        surface: {
+                            rail: '#0f0f0f',
+                            sidebar: '#151515',
+                            main: '#191919',
+                            elevated: '#202020',
+                            hover: '#282828',
+                            border: 'rgba(255, 255, 255, 0.06)',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Плавный кастомный скроллбар */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* Применяем монохромный фильтр только к основному интерфейсу, чтобы иконка и аватарки сохраняли цвет */
+        #modal-backdrop,
+        #toast-container {
+            filter: grayscale(100%);
+        }
+        main,
+        #servers-list,
+        #add-server-btn,
+        #server-divider {
+            filter: grayscale(100%);
+        }
+        .mono {
+            filter: grayscale(100%);
+        }
+        /* Всегда цветные аватарки и логотип Aether */
+        #my-avatar,
+        #settings-avatar,
+        #pe-card-avatar,
+        #auth-icon {
+            filter: none !important;
+        }
+        /* Тонкая анимация появления */
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fadeInUp 0.22s ease-out forwards;
+        }
+        /* Плавное изменение формы иконок серверов */
+        .server-icon {
+            transition: border-radius 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.15s ease, background-color 0.2s ease;
+        }
+        .server-icon:hover, .server-icon.active {
+            border-radius: 14px;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col select-none antialiased">
+
+    <!-- Экран регистрации (без почты и пароля) -->
+    <div id="auth-screen" class="fixed inset-0 z-50 bg-surface-rail flex items-center justify-center p-4">
+        <div class="relative w-full max-w-md animate-fade-in">
+            <!-- Монохромная карточка регистрации (0% saturation) -->
+            <div class="mono w-full rounded-2xl bg-surface-elevated border border-white/10 shadow-2xl p-6 sm:p-8">
+                <div class="flex flex-col items-center text-center mb-6">
+                    <!-- Пустое место под цветную иконку -->
+                    <div class="w-14 h-14 mb-3"></div>
+                    <h1 class="text-xl font-bold text-white">Добро пожаловать в Aether</h1>
+                    <p class="text-xs text-zinc-400 mt-1">Создайте профиль, чтобы начать. Почта и пароль не требуются.</p>
+                </div>
+
+                <form onsubmit="handleRegister(event)" class="space-y-4">
+                    <div>
+                        <label for="reg-display-name" class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Display Name</label>
+                        <input id="reg-display-name" type="text" required placeholder="Например: Алексей" class="w-full h-11 px-3.5 rounded-xl bg-surface-rail border border-white/10 focus:border-white/40 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors">
+                    </div>
+
+                    <div>
+                        <label for="reg-username" class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Username</label>
+                        <input id="reg-username" type="text" required oninput="enforceLowercaseUsername(this)" placeholder="Например: alex_99" class="w-full h-11 px-3.5 rounded-xl bg-surface-rail border border-white/10 focus:border-white/40 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors">
+                        <p id="reg-warning" class="hidden text-xs text-zinc-300 bg-white/5 border border-white/15 rounded-lg px-3 py-2 mt-2">Username может содержать только строчные (маленькие) буквы.</p>
+                        <p id="reg-error" class="hidden text-xs text-zinc-200 bg-white/10 border border-white/20 rounded-lg px-3 py-2 mt-2"></p>
+                    </div>
+
+                    <button type="submit" class="w-full h-11 rounded-xl bg-white text-black hover:bg-zinc-200 text-sm font-semibold transition-colors mt-2">
+                        Зарегистрироваться
+                    </button>
+                    <div class="text-center pt-1">
+                        <span class="text-xs text-zinc-400">Уже есть аккаунт? </span>
+                        <button type="button" onclick="showToast('Вход по существующему аккаунту пока в разработке', 'info')" class="text-xs text-white hover:underline font-medium transition-colors">Войти</button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Цветная иконка поверх монохромной карточки -->
+            <div class="pointer-events-none absolute top-6 sm:top-8 left-1/2 -translate-x-1/2 w-14 h-14 flex items-center justify-center">
+                <img id="auth-icon" src="https://raw.githubusercontent.com/akrion456/aetherchat/refs/heads/main/icon.png" alt="Aether Icon" class="w-14 h-14 object-contain">
+            </div>
+        </div>
+    </div>
+
+    <!-- Основной контейнер приложения -->
+    <div id="app-shell" class="hidden flex-1 min-h-0 w-full relative overflow-hidden">
+        <!-- 1. Левая панель серверов (Rail) -->
+        <nav class="w-[72px] shrink-0 bg-surface-rail flex flex-col items-center py-3 gap-2 border-r border-surface-border z-20 overflow-y-auto no-scrollbar">
+            <button onclick="selectServer('home')" title="Личные сообщения" class="w-12 h-12 rounded-[24px] server-icon active bg-surface-elevated hover:bg-zinc-700 text-white flex items-center justify-center shrink-0 overflow-hidden p-2">
+                <img src="https://raw.githubusercontent.com/akrion456/aetherchat/refs/heads/main/icon.png" alt="Aether Icon" class="w-full h-full object-contain">
+            </button>
+            <div id="server-divider" class="w-8 h-[2px] rounded-full bg-white/10 my-0.5 shrink-0"></div>
+            <div id="servers-list" class="flex flex-col items-center gap-2 w-full"></div>
+            <button id="add-server-btn" onclick="openModal('create-server')" title="Добавить сервер" class="w-12 h-12 rounded-[24px] server-icon bg-surface-elevated hover:bg-zinc-700 text-zinc-300 hover:text-white flex items-center justify-center shrink-0 mt-1">
+                <i data-lucide="plus" class="w-5 h-5"></i>
+            </button>
+        </nav>
+
+        <!-- 2. Вторичный сайдбар (ЛС / Каналы) -->
+        <aside id="sidebar" class="w-60 shrink-0 bg-surface-sidebar flex flex-col border-r border-surface-border z-20 max-md:fixed max-md:left-[72px] max-md:top-0 max-md:bottom-0 max-md:-translate-x-[340px] transition-transform duration-200">
+            <div class="h-14 px-3 flex items-center border-b border-surface-border shrink-0">
+                <button id="sidebar-header-btn" onclick="openModal('quick-switcher')" class="w-full h-8 px-2.5 rounded-lg bg-surface-rail text-zinc-400 hover:text-zinc-200 text-xs flex items-center gap-2 transition-colors">
+                    <i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i>
+                    <span class="truncate">Найти или начать беседу</span>
+                </button>
+            </div>
+
+            <!-- Содержимое сайдбара -->
+            <div id="sidebar-content" class="mono flex-1 overflow-y-auto px-2 py-2 space-y-0.5">
+                <!-- Заполняется через JS -->
+            </div>
+
+            <!-- Нижняя панель текущего пользователя -->
+            <div class="p-2 shrink-0 bg-surface-sidebar">
+                <div class="rounded-xl bg-surface-elevated border border-white/10 p-2 flex items-center gap-2 shadow-lg">
+                    <div class="relative shrink-0 cursor-pointer" onclick="toggleMyStatus()">
+                        <img id="my-avatar" src="https://api.dicebear.com/9.x/glass/svg?seed=user" alt="Avatar" class="w-9 h-9 rounded-full object-cover ring-1 ring-white/20">
+                        <span id="my-status-dot" class="mono absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-zinc-300 border-2 border-[#1f222a]"></span>
+                    </div>
+                    <div class="mono min-w-0 flex-1 leading-tight">
+                        <div id="my-display-name" class="text-xs font-semibold text-white truncate">Пользователь</div>
+                        <div id="my-status-text" class="text-[11px] text-zinc-400 truncate">@username</div>
+                    </div>
+                    <div class="mono flex items-center gap-0.5">
+                        <button id="btn-mic" onclick="toggleAudio('mic')" title="Микрофон" class="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-300 bg-white/10 hover:bg-white/15 transition-colors">
+                            <i data-lucide="mic-off" class="w-4 h-4"></i>
+                        </button>
+                        <button id="btn-deafen" onclick="toggleAudio('deafen')" title="Звук" class="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors">
+                            <i data-lucide="headphones" class="w-4 h-4"></i>
+                        </button>
+                        <button onclick="openModal('settings')" title="Настройки" class="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors">
+                            <i data-lucide="settings" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Затемнение для мобильного меню -->
+        <div id="mobile-overlay" onclick="toggleMobileSidebar()" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-10 hidden md:hidden"></div>
+
+        <!-- 3. Основная рабочая область -->
+        <main class="flex-1 flex flex-col min-w-0 bg-surface-main relative">
+
+            <!-- Верхний бар (Header) -->
+            <header class="h-14 px-4 flex items-center justify-between border-b border-surface-border shrink-0 bg-surface-main/80 backdrop-blur-md z-10">
+                <div class="flex items-center gap-3 min-w-0 overflow-x-auto no-scrollbar">
+                    <!-- Кнопка меню для мобильных -->
+                    <button onclick="toggleMobileSidebar()" class="md:hidden p-2 -ml-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10">
+                        <i data-lucide="menu" class="w-5 h-5"></i>
+                    </button>
+
+                    <!-- Заголовок страницы -->
+                    <div id="main-header-title" class="flex items-center gap-2 text-white font-semibold shrink-0">
+                        <i data-lucide="users" class="w-5 h-5 text-zinc-400"></i>
+                        <span>Друзья</span>
+                    </div>
+
+                    <!-- Разделитель и вкладки (для экрана Друзья) -->
+                    <div id="friends-tabs" class="flex items-center gap-1.5 pl-3 border-l border-white/10 shrink-0">
+                        <button onclick="setFriendsTab('online')" data-tab="online" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-medium transition-colors bg-white/10 text-white">В сети</button>
+                        <button onclick="setFriendsTab('all')" data-tab="all" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-medium transition-colors text-zinc-400 hover:text-white hover:bg-white/5">Все</button>
+                        <button onclick="setFriendsTab('pending')" data-tab="pending" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-medium transition-colors text-zinc-400 hover:text-white hover:bg-white/5">Ожидание</button>
+                        <button onclick="setFriendsTab('add')" data-tab="add" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-brand hover:bg-brand-hover text-white ml-1 shadow-sm shadow-brand/30">Добавить в друзья</button>
+                    </div>
+                </div>
+
+                <!-- Правые иконки хедера -->
+                <div class="flex items-center gap-2 shrink-0 ml-2">
+                    <button onclick="toggleActivityPanel()" title="Активные контакты" class="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors xl:hidden">
+                        <i data-lucide="activity" class="w-5 h-5"></i>
+                    </button>
+                    <button onclick="openModal('new-group')" title="Создать группу" class="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors">
+                        <i data-lucide="message-square-plus" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Контентная зона: Друзья ИЛИ Чат -->
+            <div class="flex-1 flex min-h-0">
+
+                <!-- Центральная колонка -->
+                <section id="center-view" class="flex-1 flex flex-col min-w-0 overflow-hidden">
+                    <!-- Динамически переключается между списком друзей и чатом -->
+                </section>
+
+                <!-- 4. Правая панель: Активные контакты -->
+                <aside id="activity-panel" class="w-[330px] shrink-0 bg-surface-sidebar/60 border-l border-surface-border overflow-y-auto p-4 hidden xl:flex flex-col gap-3">
+                    <h2 class="text-base font-bold text-white px-1 mb-1">Активные контакты</h2>
+                    <div class="rounded-2xl bg-surface-elevated/90 border border-white/5 p-6 text-center text-zinc-400 mt-2">
+                        <i data-lucide="moon" class="w-8 h-8 mx-auto mb-2 opacity-50"></i>
+                        <div class="text-sm font-semibold text-zinc-200">Пока здесь тихо...</div>
+                        <p class="text-xs text-zinc-500 mt-1">Когда вы добавите друзей и они начнут активность, она появится здесь.</p>
+                    </div>
+                </aside>
+            </div>
+        </main>
+    </div>
+
+    <!-- Модальное окно (универсальное) -->
+    <div id="modal-backdrop" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-[70] hidden items-center justify-center p-4" onclick="closeModalOnBackdrop(event)">
+        <div id="modal-box" class="w-full max-w-md rounded-2xl bg-surface-elevated border border-white/10 shadow-2xl p-6 animate-fade-in">
+            <!-- Содержимое подставляется динамически -->
+        </div>
+    </div>
+
+    <!-- Окно настроек -->
+    <div id="settings-window" class="fixed inset-0 z-50 hidden bg-black/70 backdrop-blur-sm items-center justify-center p-4 sm:p-6 animate-fade-in">
+        <div class="w-full max-w-[1040px] h-[86vh] max-h-[760px] rounded-2xl border border-white/10 shadow-2xl overflow-hidden bg-surface-main flex flex-col md:flex-row">
+            <!-- Левая колонка настроек -->
+            <aside class="w-full md:w-[270px] shrink-0 bg-surface-sidebar border-b md:border-b-0 md:border-r border-surface-border flex flex-col max-h-[42vh] md:max-h-full">
+                <!-- Профиль -->
+                <div class="p-4 flex items-center gap-3 shrink-0">
+                    <img id="settings-avatar" src="https://api.dicebear.com/9.x/glass/svg?seed=user" alt="Avatar" class="w-11 h-11 rounded-full object-cover ring-1 ring-white/15 shrink-0">
+                    <div class="mono min-w-0 flex-1 leading-tight">
+                        <div id="settings-display-name" class="text-sm font-bold text-white truncate">Пользователь</div>
+                        <button onclick="openProfileEditor()" class="text-xs text-zinc-400 hover:text-zinc-200 flex items-center gap-1 mt-0.5 transition-colors">
+                            <span class="truncate">Редактировать профиль</span>
+                            <i data-lucide="pencil" class="w-3 h-3 shrink-0"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Поиск -->
+                <div class="mono px-3 pb-3 shrink-0">
+                    <div class="relative">
+                        <i data-lucide="search" class="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                        <input id="settings-search" oninput="filterSettingsNav(this.value)" type="text" placeholder="Поиск" class="w-full h-9 pl-8 pr-3 rounded-lg bg-surface-rail border border-white/10 focus:border-white/30 text-xs text-white placeholder:text-zinc-500 outline-none transition-colors">
+                    </div>
+                </div>
+
+                <!-- Навигация по разделам -->
+                <div id="settings-nav-list" class="mono flex-1 overflow-y-auto px-3 pb-4 space-y-0.5 text-sm">
+                    <button onclick="setSettingsTab('account')" data-settings-tab="account" class="settings-nav-btn w-full flex items-center gap-2.5 px-3 py-2 rounded-lg font-medium bg-white/10 text-white transition-colors">
+                        <i data-lucide="user-circle-2" class="w-4 h-4 shrink-0"></i>
+                        <span class="truncate">Учётная запись</span>
+                    </button>
+                    <div class="ml-5 pl-3 border-l border-white/10 space-y-0.5 py-1 text-[13px]">
+                        <button onclick="setSettingsTab('account')" data-settings-sub="account" class="settings-sub-btn w-full text-left px-2 py-1.5 rounded-md text-white font-medium hover:bg-white/5 transition-colors">Информация об учётной записи</button>
+                        <button onclick="setSettingsTab('security')" data-settings-sub="security" class="settings-sub-btn w-full text-left px-2 py-1.5 rounded-md text-zinc-400 hover:text-zinc-200 hover:bg-white/5 transition-colors">Безопасность</button>
+                        <button onclick="setSettingsTab('status')" data-settings-sub="status" class="settings-sub-btn w-full text-left px-2 py-1.5 rounded-md text-zinc-400 hover:text-zinc-200 hover:bg-white/5 transition-colors">Статус учётной записи</button>
+                    </div>
+
+                    <div class="pt-2 mt-2 border-t border-white/5 space-y-0.5">
+                        <button onclick="setSettingsTab('privacy')" data-settings-tab="privacy" class="settings-nav-btn w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/5 transition-colors">
+                            <i data-lucide="shield" class="w-4 h-4 shrink-0"></i>
+                            <span class="truncate">Данные и конфиденциальность</span>
+                        </button>
+                        <button onclick="setSettingsTab('messages')" data-settings-tab="messages" class="settings-nav-btn w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/5 transition-colors">
+                            <i data-lucide="message-square-lock" class="w-4 h-4 shrink-0"></i>
+                            <span class="truncate">Разрешения для сообщений</span>
+                        </button>
+                        <button onclick="setSettingsTab('notifications')" data-settings-tab="notifications" class="settings-nav-btn w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/5 transition-colors">
+                            <i data-lucide="bell" class="w-4 h-4 shrink-0"></i>
+                            <span class="truncate">Уведомления</span>
+                        </button>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- Правая колонка настроек -->
+            <div class="mono flex-1 flex flex-col min-w-0 bg-surface-main">
+                <!-- Верхний бар окна настроек -->
+                <div class="h-14 px-6 md:px-10 flex items-center justify-between border-b border-surface-border shrink-0">
+                    <h2 id="settings-header-title" class="text-base font-bold text-white">Учётная запись</h2>
+                    <button onclick="closeSettings()" title="Закрыть (Esc)" class="w-9 h-9 rounded-full bg-surface-elevated hover:bg-white/15 border border-white/10 flex items-center justify-center text-zinc-300 hover:text-white transition-colors">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <!-- Контент вкладки -->
+                <div id="settings-content" class="flex-1 overflow-y-auto px-6 md:px-12 py-8 max-w-3xl">
+                    <!-- Заполняется через JS -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Окно редактора профиля («Редактировать профиль») -->
+    <div id="profile-editor-window" class="fixed inset-0 z-[60] hidden bg-black/70 backdrop-blur-sm items-center justify-center p-4 sm:p-6 animate-fade-in">
+        <div class="w-full max-w-[980px] h-[84vh] max-h-[720px] rounded-2xl border border-white/10 shadow-2xl overflow-hidden bg-surface-main flex flex-col">
+            <!-- Верхняя кнопка закрытия -->
+            <div class="mono h-12 px-5 flex items-center justify-between border-b border-surface-border/60 shrink-0">
+                <span class="text-sm font-bold text-white">Редактировать профиль</span>
+                <button onclick="closeProfileEditor()" title="Закрыть" class="w-8 h-8 rounded-full bg-surface-elevated hover:bg-white/15 border border-white/10 flex items-center justify-center text-zinc-300 hover:text-white transition-colors">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Скроллируемый контент -->
+            <div class="flex-1 overflow-y-auto p-5 lg:p-7">
+                <div class="max-w-5xl mx-auto grid grid-cols-1 xl:grid-cols-[340px_1fr] gap-6 items-start">
+                    <!-- Центральная карточка профиля -->
+                    <div class="rounded-2xl bg-surface-sidebar border border-white/10 overflow-hidden shadow-2xl">
+                        <!-- Баннер -->
+                        <div id="pe-banner" class="mono h-28 bg-[#09090b] relative"></div>
+
+                        <!-- Аватар и статус-облачко -->
+                        <div class="px-5 pb-5 relative">
+                            <div class="flex items-end gap-3 -mt-12 mb-3">
+                                <button type="button" onclick="openAvatarPicker()" title="Выберите изображение" class="relative shrink-0 group cursor-pointer rounded-full focus:outline-none">
+                                    <img id="pe-card-avatar" src="https://api.dicebear.com/9.x/glass/svg?seed=user" alt="Avatar" class="w-24 h-24 rounded-full object-cover ring-4 ring-surface-sidebar bg-surface-elevated group-hover:brightness-75 transition-all">
+                                    <span class="absolute inset-0 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <i data-lucide="camera" class="w-6 h-6 text-white"></i>
+                                    </span>
+                                    <span class="mono absolute bottom-1 right-1 w-5 h-5 rounded-full bg-zinc-300 border-4 border-surface-sidebar"></span>
+                                </button>
+                                <input id="pe-hobby" type="text" oninput="saveProfileHobby(this.value)" placeholder="+ Ваше последнее хобби?" class="mono mb-2 flex-1 min-w-0 px-3 py-2 rounded-xl bg-surface-elevated border border-white/10 focus:border-white/30 text-[11px] text-zinc-200 placeholder:text-zinc-400 leading-snug text-left outline-none transition-colors">
+                            </div>
+
+                            <div class="mono">
+        // ===== ДАННЫЕ ПРИЛОЖЕНИЯ (синхронизируются с server.js) =====
+        const servers = [];
+        let friends = [];
+        let pendingRequests = [];
+        const messagesStore = {};
+
+        const socket = typeof io === 'function' ? io() : null;
+        let socketConnected = false;
+
+        if (socket) {
+            socket.on('connect', () => {
+                socketConnected = true;
+                if (currentUser && currentUser.username) {
+                    registerUserOnServer(currentUser);
+                }
+            });
+
+            socket.on('disconnect', () => {
+                socketConnected = false;
+            });
+
+            socket.on('friends:snapshot', (snapshot) => {
+                friends = Array.isArray(snapshot.friends) ? snapshot.friends : [];
+                pendingRequests = Array.isArray(snapshot.pendingIncoming) ? snapshot.pendingIncoming : [];
+                if (currentUser) {
+                    renderSidebar();
+                    if (state.activeView === 'friends' && state.activeServer === 'home') {
+                        renderCenter();
+                    }
+                }
+            });
+
+            socket.on('dm:receive', (msg) => {
+                if (!currentUser || !msg.from || !msg.to) return;
+                const me = currentUser.username;
+                const peerUsername = msg.from === me ? msg.to : msg.from;
+                if (!messagesStore[peerUsername]) messagesStore[peerUsername] = [];
+                messagesStore[peerUsername].push({
+                    author: msg.author || peerUsername,
+                    text: msg.text,
+                    time: msg.time || new Date().toTimeString().slice(0, 5),
+                    self: msg.from === me
+                });
+                if (state.activeView === 'chat' && state.activeChatId === peerUsername) {
+                    renderCenter();
+                } else if (msg.from !== me) {
+                    showToast(`Новое сообщение от ${msg.author || peerUsername}`, 'info');
+                }
+            });
+        }
+
+        function registerUserOnServer(user) {
+            if (!socket || !user || !user.username) return;
+            const avatar = profileState.avatarUrl || `https://api.dicebear.com/9.x/glass/svg?seed=${encodeURIComponent(user.username)}`;
+            socket.emit('user:register', {
+                username: user.username,
+                displayName: user.displayName,
+                avatar,
+                status: 'online'
+            });
+        }
+
+        function syncUserProfileToServer() {
+            if (!socket || !currentUser) return;
+            const avatar = profileState.avatarUrl || `https://api.dicebear.com/9.x/glass/svg?seed=${encodeURIComponent(currentUser.username)}`;
+            socket.emit('user:update', {
+                displayName: currentUser.displayName,
+                avatar
+            });
+        }
+
+        // Существующие username (для проверки уникальности при регистрации)
+        const takenUsernames = ['admin', 'rtx4900mgg', 'arix', 'blobbe', 'chotko', 'ethercd', 'artem', 'prazoper'];
+
+        // Текущий зарегистрированный пользователь
+        let currentUser = null;
+
+        // Текущее состояние интерфейса
+        // ===== СОХРАНЕНИЕ ДАННЫХ В LOCALSTORAGE =====
+        const STORAGE_KEY = 'aether_user_data_v1';
+
+        function saveAppState() {
+            try {
+                const payload = {
+                    currentUser,
+                    takenUsernames,
+                    profileState,
+                };
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+            } catch (e) {
+                console.warn('Не удалось сохранить данные:', e);
+            }
+        }
+
+        function loadAppState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return false;
+                const data = JSON.parse(raw);
+                if (data.takenUsernames && Array.isArray(data.takenUsernames)) {
+                    data.takenUsernames.forEach(u => {
+                        if (!takenUsernames.includes(u)) takenUsernames.push(u);
+                    });
+                }
+                if (data.profileState) {
+                    profileState = { ...profileState, ...data.profileState };
+                }
+                if (data.currentUser && data.currentUser.username) {
+                    currentUser = data.currentUser;
+                    return true;
+                }
+            } catch (e) {
+                console.warn('Не удалось загрузить данные:', e);
+            }
+            return false;
+        }
+
+        const state = {
+            activeServer: 'home',
+            activeView: 'friends',
+            activeChatId: null,
+            activeChannel: 'общий',
+            friendsTab: 'online',
+            searchQuery: '',
+            dismissedBanner: false,
+            micMuted: true,
+            deafened: false,
+            myStatusIndex: 0,
+        };
+
+        const statuses = [
+            { label: 'В сети', dot: 'bg-zinc-300', text: 'text-zinc-300' },
+            { label: 'Неактивен', dot: 'bg-zinc-400', text: 'text-zinc-400' },
+            { label: 'Не беспокоить', dot: 'bg-zinc-500', text: 'text-zinc-400' },
+            { label: 'Невидимка', dot: 'bg-zinc-600', text: 'text-zinc-500' },
+        ];
+
+        function enforceLowercaseUsername(input) {
+            const val = input.value;
+            const warningEl = document.getElementById('reg-warning');
+            if (val !== val.toLowerCase()) {
+                input.value = val.toLowerCase();
+                if (warningEl) {
+                    warningEl.classList.remove('hidden');
+                    clearTimeout(window._warnTimer);
+                    window._warnTimer = setTimeout(() => warningEl.classList.add('hidden'), 3000);
+                }
+            }
+        }
+
+        function handleRegister(e) {
+            e.preventDefault();
+            const displayNameInput = document.getElementById('reg-display-name');
+            const usernameInput = document.getElementById('reg-username');
+            const errorEl = document.getElementById('reg-error');
+            const warningEl = document.getElementById('reg-warning');
+
+            const displayName = displayNameInput.value.trim();
+            const rawUsername = usernameInput.value.trim().replace(/^@/, '');
+
+            if (rawUsername !== rawUsername.toLowerCase()) {
+                usernameInput.value = rawUsername.toLowerCase();
+                if (warningEl) warningEl.classList.remove('hidden');
+                errorEl.textContent = 'Username должен быть только в нижнем регистре (маленькие буквы).';
+                errorEl.classList.remove('hidden');
+                return;
+            }
+
+            const username = rawUsername.toLowerCase();
+
+            if (!displayName || !username) {
+                errorEl.textContent = 'Заполните Display Name и Username.';
+                errorEl.classList.remove('hidden');
+                return;
+            }
+
+            if (takenUsernames.includes(username)) {
+                errorEl.textContent = `Юзернейм «@${username}» уже занят. Выберите другой.`;
+                errorEl.classList.remove('hidden');
+                return;
+            }
+
+            errorEl.classList.add('hidden');
+            takenUsernames.push(username);
+            currentUser = { displayName, username };
+            saveAppState();
+            registerUserOnServer(currentUser);
+
+            document.getElementById('my-display-name').textContent = displayName;
+            document.getElementById('my-status-text').textContent = `@${username}`;
+            document.getElementById('my-avatar').src = profileState.avatarUrl || `https://api.dicebear.com/9.x/glass/svg?seed=${encodeURIComponent(username)}`;
+
+            document.getElementById('auth-screen').classList.add('hidden');
+            const shell = document.getElementById('app-shell');
+            shell.classList.remove('hidden');
+            shell.classList.add('flex');
+
+            renderAll();
+            showToast(`Добро пожаловать, ${displayName}!`, 'success');
+        }
+
+        // ===== РЕНДЕР ПАНЕЛИ СЕРВЕРОВ =====
+        function renderServers() {
+            const list = document.getElementById('servers-list');
+            if (!list) {
+                lucide.createIcons();
+                return;
+            }
+            list.innerHTML = servers.map(s => {
+                const isActive = state.activeServer === s.id;
+                return `
+                <button onclick="selectServer('${s.id}')" title="${s.name}" class="relative group w-12 h-12 rounded-[24px] server-icon flex items-center justify-center text-white font-bold text-sm shrink-0 bg-gradient-to-br ${s.color || 'from-zinc-700 to-zinc-800'} ${isActive ? 'active ring-2 ring-white/40' : 'opacity-90 hover:opacity-100'}">
+                    ${s.letter || s.name.slice(0, 2).toUpperCase()}
+                    ${s.badge ? `<span class="absolute -bottom-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-white text-black text-[10px] font-bold flex items-center justify-center border-2 border-surface-rail">${s.badge}</span>` : ''}
+                </button>`;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        // ===== РЕНДЕР САЙДБАРА =====
+        function renderSidebar() {
+            const container = document.getElementById('sidebar-content');
+            const headerBtn = document.getElementById('sidebar-header-btn');
+
+            if (state.activeServer === 'home') {
+                headerBtn.innerHTML = `<i data-lucide="search" class="w-3.5 h-3.5 shrink-0"></i><span class="truncate">Найти или начать беседу</span>`;
+                headerBtn.onclick = () => openModal('quick-switcher');
+
+                const pinnedDMs = friends.filter(f => f.dmPinned);
+                const otherDMs = friends.filter(f => !f.dmPinned).slice(0, 8);
+
+                container.innerHTML = `
+                    <div class="space-y-0.5 mb-4">
+                        <button onclick="showFriendsView()" class="w-full flex items-center gap-3 px-2.5 py-2 rounded-xl text-sm font-medium transition-all ${state.activeView === 'friends' ? 'bg-white/10 text-white' : 'text-zinc-400 hover:bg-surface-hover hover:text-white'}">
+                            <i data-lucide="users" class="w-4 h-4"></i> Друзья
+                        </button>
+                    </div>
+
+                    <div class="flex items-center justify-between px-2.5 mb-1.5">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Личные сообщения</span>
+                        <button onclick="openModal('new-group')" class="text-zinc-500 hover:text-white transition-colors"><i data-lucide="plus" class="w-3.5 h-3.5"></i></button>
+                    </div>
+
+                    <div class="space-y-0.5">
+                        ${[...pinnedDMs, ...otherDMs].map(f => renderDMItem(f)).join('')}
+                    </div>
+                `;
+            } else {
+                const srv = servers.find(s => s.id === state.activeServer);
+                headerBtn.innerHTML = `<span class="text-sm font-bold text-white truncate">${srv.name}</span><i data-lucide="chevron-down" class="w-4 h-4 ml-auto shrink-0"></i>`;
+                headerBtn.onclick = () => showToast(`Настройки сервера «${srv.name}»`, 'info');
+
+                const textChannels = ['общий', 'мемы-и-скриншоты', 'новости', 'поиск-пати', 'код-ревью'];
+                const voiceChannels = ['Основная комната', 'STALZONE Отряд', 'Стрим-зона', 'AFK'];
+
+                container.innerHTML = `
+                    <div class="px-2 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 flex items-center justify-between">
+                        <span>Текстовые каналы</span>
+                        <i data-lucide="plus" class="w-3.5 h-3.5 cursor-pointer hover:text-white" onclick="showToast('Создание канала доступно владельцам', 'info')"></i>
+                    </div>
+                    ${textChannels.map(ch => `
+                        <button onclick="selectChannel('${ch}')" class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-sm transition-colors ${state.activeChannel === ch ? 'bg-white/10 text-white font-medium' : 'text-zinc-400 hover:bg-surface-hover hover:text-zinc-200'}">
+                            <i data-lucide="hash" class="w-4 h-4 text-zinc-500"></i>
+                            <span class="truncate">${ch}</span>
+                        </button>
+                    `).join('')}
+
+                    <div class="px-2 pt-5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                        Голосовые каналы
+                    </div>
+                    ${voiceChannels.map(vc => `
+                        <button onclick="showToast('Подключение к голосовому каналу «${vc}»', 'success')" class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-sm text-zinc-400 hover:bg-surface-hover hover:text-zinc-200 transition-colors">
+                            <i data-lucide="volume-2" class="w-4 h-4 text-emerald-400/80"></i>
+                            <span class="truncate">${vc}</span>
+                        </button>
+                    `).join('')}
+                `;
+            }
+            lucide.createIcons();
+        }
+
+        function renderDMItem(f) {
+            const isActive = state.activeView === 'chat' && state.activeChatId === f.id;
+            const dotColor = f.status === 'online' ? 'bg-emerald-500' : f.status === 'idle' ? 'bg-amber-400' : f.status === 'dnd' ? 'bg-rose-500' : 'bg-zinc-500';
+            const sub = f.activity ? f.activity : (f.statusText || '');
+            return `
+                <button onclick="openChat('${f.id}')" class="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-xl transition-all group ${isActive ? 'bg-white/10 text-white' : 'text-zinc-400 hover:bg-surface-hover hover:text-zinc-200'}">
+                    <div class="relative shrink-0">
+                        <img src="${f.avatar}" alt="${f.name}" class="w-8 h-8 rounded-full object-cover">
+                        <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ${dotColor} border-2 border-surface-sidebar"></span>
+                    </div>
+                    <div class="min-w-0 flex-1 text-left leading-tight">
+                        <div class="text-[13px] font-medium truncate ${isActive ? 'text-white' : 'text-zinc-200'}">${f.name}</div>
+                        ${sub ? `<div class="text-[11px] text-zinc-500 truncate">${sub}</div>` : ''}
+                    </div>
+                    ${f.dmPinned ? `<i data-lucide="pin" class="w-3 h-3 text-zinc-600 group-hover:text-zinc-400 shrink-0 rotate-45"></i>` : ''}
+                </button>
+            `;
+        }
+
+        // ===== РЕНДЕР ЦЕНТРАЛЬНОЙ ОБЛАСТИ =====
+        function renderCenter() {
+            const view = document.getElementById('center-view');
+            const headerTitle = document.getElementById('main-header-title');
+            const tabs = document.getElementById('friends-tabs');
+
+            if (state.activeView === 'friends' && state.activeServer === 'home') {
+                tabs.classList.remove('hidden');
+                headerTitle.innerHTML = `<i data-lucide="users" class="w-5 h-5 text-zinc-400"></i><span>Друзья</span>`;
+
+                document.querySelectorAll('.tab-btn').forEach(btn => {
+                    const isTab = btn.dataset.tab === state.friendsTab;
+                    if (btn.dataset.tab === 'add') {
+                        btn.className = 'tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-brand hover:bg-brand-hover text-white ml-1 shadow-sm shadow-brand/30';
+                    } else {
+                        btn.className = `tab-btn px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${isTab ? 'bg-white/10 text-white' : 'text-zinc-400 hover:text-white hover:bg-white/5'}`;
+                    }
+                });
+
+                if (state.friendsTab === 'add') {
+                    view.innerHTML = `
+                        <div class="p-6 max-w-2xl animate-fade-in">
+                            <h2 class="text-lg font-bold text-white mb-1">Добавить в друзья</h2>
+                            <p class="text-sm text-zinc-400 mb-4">Вы можете добавить друга по его имени пользователя в Aether.</p>
+                            <div class="flex flex-col sm:flex-row gap-2 p-2 rounded-2xl bg-surface-rail border border-white/10 focus-within:border-brand transition-colors">
+                                <input id="add-friend-input" oninput="this.value=this.value.toLowerCase()" type="text" placeholder="Введите username (например, alex_99)" class="flex-1 bg-transparent px-3 py-2 text-sm text-white outline-none placeholder:text-zinc-500">
+                                <button onclick="sendFriendRequest()" class="px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-semibold transition-colors shrink-0">Отправить запрос</button>
+                            </div>
+                        </div>
+                    `;
+                } else if (state.friendsTab === 'pending') {
+                    const filteredPending = pendingRequests.filter(r =>
+                        (r.name || '').toLowerCase().includes(state.searchQuery.toLowerCase()) ||
+                        (r.username || '').toLowerCase().includes(state.searchQuery.toLowerCase())
+                    );
+                    view.innerHTML = `
+                        <div class="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+                            <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-400 px-1">
+                                Ожидание — ${filteredPending.length}
+                            </div>
+                            ${filteredPending.length === 0 ? `
+                                <div class="py-16 text-center text-zinc-500 text-sm">
+                                    <i data-lucide="clock" class="w-10 h-10 mx-auto mb-3 opacity-40"></i>
+                                    <p>Входящих заявок в друзья пока нет.</p>
+                                </div>
+                            ` : `
+                                <div class="divide-y divide-white/[0.04]">
+                                    ${filteredPending.map(reqUser => `
+                                        <div class="flex items-center justify-between gap-3 py-2.5 px-2.5 -mx-2.5 rounded-xl hover:bg-surface-hover transition-all">
+                                            <div class="flex items-center gap-3 min-w-0">
+                                                <img src="${reqUser.avatar}" alt="${reqUser.name}" class="w-10 h-10 rounded-full object-cover shrink-0">
+                                                <div class="min-w-0">
+                                                    <div class="text-sm font-semibold text-white truncate">${reqUser.name}</div>
+                                                    <div class="text-xs text-zinc-400 truncate">@${reqUser.username} • Входящий запрос</div>
+                                                </div>
+                                            </div>
+                                            <div class="flex items-center gap-2 shrink-0">
+                                                <button onclick="acceptFriendRequest('${reqUser.username}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors">Принять</button>
+                                                <button onclick="declineFriendRequest('${reqUser.username}')" class="px-3 py-1.5 rounded-lg bg-surface-elevated hover:bg-rose-500/20 text-zinc-300 hover:text-rose-300 text-xs font-medium transition-colors">Отклонить</button>
+                                            </div>
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            `}
+                        </div>
+                    `;
+                } else {
+                    const filtered = friends.filter(f => {
+                        const targetKey = (f.name || f.username || '').toLowerCase();
+                        const matchSearch = targetKey.includes(state.searchQuery.toLowerCase());
+                        if (!matchSearch) return false;
+                        if (state.friendsTab === 'online') return f.status !== 'offline';
+                        return true;
+                    });
+
+                    const tabLabel = state.friendsTab === 'online' ? 'В сети' : state.friendsTab === 'pending' ? 'Ожидание' : 'Все друзья';
+
+                    view.innerHTML = `
+                        <div class="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+                            ${!state.dismissedBanner ? `
+                            <div class="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-surface-elevated/80 border border-white/5 text-xs text-zinc-300">
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <i data-lucide="info" class="w-4 h-4 text-sky-400 shrink-0"></i>
+                                    <span class="truncate">Ищете пользователей, которых вы заблокировали или игнорируете? <button onclick="openModal('settings')" class="text-sky-400 hover:underline font-medium">Перейти в настройки</button></span>
+                                </div>
+                                <button onclick="state.dismissedBanner=true; renderCenter();" class="text-zinc-500 hover:text-white shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
+                            </div>` : ''}
+
+                            <!-- Поиск -->
+                            <div class="relative">
+                                <i data-lucide="search" class="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                                <input id="friends-search" oninput="state.searchQuery=this.value; renderCenter(); document.getElementById('friends-search').focus();" value="${state.searchQuery}" type="text" placeholder="Поиск" class="w-full h-10 pl-10 pr-4 rounded-xl bg-surface-rail/80 border border-white/5 focus:border-brand/60 text-sm text-white placeholder:text-zinc-500 outline-none transition-colors">
+                            </div>
+
+                            <div class="text-[11px] font-bold uppercase tracking-wider text-zinc-400 px-1">
+                                ${tabLabel} — ${filtered.length}
+                            </div>
+
+                            ${filtered.length === 0 ? `
+                                <div class="py-16 text-center text-zinc-500 text-sm">
+                                    <i data-lucide="ghost" class="w-10 h-10 mx-auto mb-3 opacity-40"></i>
+                                    <p>Здесь пока никого нет.</p>
+                                </div>
+                            ` : `
+                                <div class="divide-y divide-white/[0.04]">
+                                    ${filtered.map(f => {
+                                        const dotColor = f.status === 'online' ? 'bg-emerald-500' : f.status === 'idle' ? 'bg-amber-400' : f.status === 'dnd' ? 'bg-rose-500' : 'bg-zinc-500';
+                                        const sub = f.activity ? `<span class="text-emerald-400">●</span> ${f.activity}` : (f.statusText || '');
+                                        return `
+                                        <div onclick="openChat('${f.id}')" class="flex items-center justify-between gap-3 py-2.5 px-2.5 -mx-2.5 rounded-xl hover:bg-surface-hover cursor-pointer transition-all group">
+                                            <div class="flex items-center gap-3 min-w-0">
+                                                <div class="relative shrink-0">
+                                                    <img src="${f.avatar}" alt="${f.name}" class="w-10 h-10 rounded-full object-cover">
+                                                    <span class="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full ${dotColor} border-2 border-surface-main"></span>
+                                                </div>
+                                                <div class="min-w-0">
+                                                    <div class="flex items-center gap-1.5">
+                                                        <span class="text-sm font-semibold text-white truncate">${f.name}</span>
+                                                        ${f.tag ? `<span class="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-bold text-zinc-300">${f.tag}</span>` : ''}
+                                                    </div>
+                                                    <div class="text-xs text-zinc-400 truncate">${sub}</div>
+                                                </div>
+                                            </div>
+                                            <div class="flex items-center gap-1.5 shrink-0">
+                                                <button onclick="event.stopPropagation(); openChat('${f.id}')" title="Сообщение" class="w-9 h-9 rounded-full bg-surface-elevated group-hover:bg-surface-rail flex items-center justify-center text-zinc-300 hover:text-white transition-colors">
+                                                    <i data-lucide="message-circle" class="w-4 h-4"></i>
+                                                </button>
+                                                <button onclick="event.stopPropagation(); showToast('Опции для ${f.name}', 'info')" title="Ещё" class="w-9 h-9 rounded-full bg-surface-elevated group-hover:bg-surface-rail flex items-center justify-center text-zinc-300 hover:text-white transition-colors">
+                                                    <i data-lucide="more-vertical" class="w-4 h-4"></i>
+                                                </button>
+                                            </div>
+                                        </div>`;
+                                    }).join('')}
+                                </div>
+                            `}
+                        </div>
+                    `;
+                }
+            } else {
+                // ===== РЕЖИМ ЧАТА =====
+                tabs.classList.add('hidden');
+                const isServer = state.activeServer !== 'home';
+                const chatKey = isServer ? state.activeServer : state.activeChatId;
+                const peer = isServer
+                    ? servers.find(s => s.id === state.activeServer)
+                    : (friends.find(f => (f.username || f.id) === state.activeChatId) || {
+                        id: state.activeChatId,
+                        username: state.activeChatId,
+                        name: state.activeChatId,
+                        avatar: `https://api.dicebear.com/9.x/glass/svg?seed=${encodeURIComponent(state.activeChatId || 'user')}`
+                    });
+                const chatTitle = isServer ? `# ${state.activeChannel}` : peer.name;
+
+                headerTitle.innerHTML = isServer
+                    ? `<i data-lucide="hash" class="w-5 h-5 text-zinc-400"></i><span class="truncate">${state.activeChannel}</span><span class="text-xs font-normal text-zinc-500 ml-1 truncate hidden sm:inline">• ${peer.name}</span>`
+                    : `<img src="${peer.avatar}" class="w-6 h-6 rounded-full"><span class="truncate">${peer.name}</span>`;
+
+                const msgs = messagesStore[chatKey] || [];
+                view.innerHTML = `
+                    <div id="chat-messages" class="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-4">
+                        <div class="pb-4 border-b border-white/5 mb-4">
+                            <div class="w-16 h-16 rounded-2xl bg-brand/20 text-brand flex items-center justify-center mb-3">
+                                ${isServer ? `<i data-lucide="hash" class="w-8 h-8"></i>` : `<img src="${peer.avatar}" class="w-16 h-16 rounded-2xl">`}
+                            </div>
+                            <h3 class="text-2xl font-extrabold text-white">${isServer ? `Добро пожаловать в #${state.activeChannel}` : peer.name}</h3>
+                            <p class="text-sm text-zinc-400 mt-1">${isServer ? `Это начало текстового канала на сервере «${peer.name}».` : `Это начало вашей личной переписки с ${peer.name}.`}</p>
+                        </div>
+                        ${msgs.map(m => `
+                            <div class="flex items-start gap-3 animate-fade-in">
+                                <div class="w-9 h-9 rounded-full ${m.self ? 'bg-brand' : 'bg-surface-elevated'} flex items-center justify-center text-xs font-bold text-white shrink-0">
+                                    ${m.author.charAt(0).toUpperCase()}
+                                </div>
+                                <div class="min-w-0">
+                                    <div class="flex items-baseline gap-2">
+                                        <span class="text-sm font-semibold ${m.self ? 'text-brand' : 'text-white'}">${m.author}</span>
+                                        <span class="text-[10px] text-zinc-500">${m.time}</span>
+                                    </div>
+                                    <p class="text-sm text-zinc-200 leading-relaxed break-words">${m.text}</p>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                    <form onsubmit="sendMessage(event, '${chatKey}')" class="p-4 pt-2 shrink-0">
+                        <div class="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-surface-elevated border border-white/10 focus-within:border-brand/70 transition-colors">
+                            <button type="button" onclick="showToast('Загрузка файлов доступна в полной версии', 'info')" class="text-zinc-400 hover:text-white"><i data-lucide="plus-circle" class="w-5 h-5"></i></button>
+                            <input id="chat-input" type="text" autocomplete="off" placeholder="Написать в ${chatTitle}" class="flex-1 bg-transparent text-sm text-white placeholder:text-zinc-500 outline-none">
+                            <button type="submit" class="px-3 py-1.5 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs font-semibold transition-colors">Отправить</button>
+                        </div>
+                    </form>
+                `;
+                const scrollEl = document.getElementById('chat-messages');
+                if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+            }
+            lucide.createIcons();
+        }
+
+        // ===== ДЕЙСТВИЯ =====
+        function selectServer(id) {
+            state.activeServer = id;
+            if (id === 'home') {
+                state.activeView = 'friends';
+            } else {
+                state.activeView = 'chat';
+                state.activeChannel = 'общий';
+            }
+            renderAll();
+        }
+
+        function showFriendsView() {
+            state.activeServer = 'home';
+            state.activeView = 'friends';
+            renderAll();
+            closeMobileSidebar();
+        }
+
+        function setFriendsTab(tab) {
+            state.friendsTab = tab;
+            renderCenter();
+        }
+
+        function openChat(friendId) {
+            state.activeServer = 'home';
+            state.activeView = 'chat';
+            state.activeChatId = friendId;
+            renderAll();
+            closeMobileSidebar();
+        }
+
+        function selectChannel(ch) {
+            state.activeChannel = ch;
+            renderAll();
+            closeMobileSidebar();
+        }
+
+        function sendMessage(e, chatKey) {
+            e.preventDefault();
+            const input = document.getElementById('chat-input');
+            const text = input.value.trim();
+            if (!text) return;
+            const authorName = currentUser ? currentUser.displayName : 'Вы';
+            const fromUsername = currentUser ? currentUser.username : 'user';
+
+            if (!isServerChatKey(chatKey) && socket && socketConnected) {
+                socket.emit('dm:send', {
+                    from: fromUsername,
+                    to: chatKey,
+                    author: authorName,
+                    text
+                });
+                input.value = '';
+                return;
+            }
+
+            if (!messagesStore[chatKey]) messagesStore[chatKey] = [];
+            const now = new Date();
+            const time = now.toTimeString().slice(0, 5);
+            messagesStore[chatKey].push({ author: authorName, text, time, self: true });
+            input.value = '';
+            renderCenter();
+        }
+
+        function isServerChatKey(chatKey) {
+            return servers.some(s => s.id === chatKey);
+        }
+
+        function sendFriendRequest() {
+            const input = document.getElementById('add-friend-input');
+            const val = input.value.trim().replace(/^@/, '').toLowerCase();
+            if (!val) return showToast('Введите username пользователя', 'error');
+            if (!socket || !socketConnected) {
+                return showToast('Запустите server.js для отправки запросов другим пользователям', 'error');
+            }
+            socket.emit('friend:request', {
+                from: currentUser ? currentUser.username : '',
+                to: val
+            }, (res) => {
+                if (res && res.ok) {
+                    showToast(`Запрос в друзья отправлен @${val}`, 'success');
+                    input.value = '';
+                } else {
+                    showToast((res && res.error) || 'Не удалось отправить запрос', 'error');
+                }
+            });
+        }
+
+        function acceptFriendRequest(requesterUsername) {
+            if (!socket || !currentUser) return;
+            socket.emit('friend:accept', {
+                username: currentUser.username,
+                from: requesterUsername
+            }, (res) => {
+                if (res && res.ok) {
+                    showToast(`@${requesterUsername} добавлен в друзья`, 'success');
+                }
+            });
+        }
+
+        function declineFriendRequest(requesterUsername) {
+            if (!socket || !currentUser) return;
+            socket.emit('friend:decline', {
+                username: currentUser.username,
+                from: requesterUsername
+            }, (res) => {
+                if (res && res.ok) {
+                    showToast(`Запрос от @${requesterUsername} отклонён`, 'info');
+                }
+            });
+        }
+
+        function openSettings() {
+            const win = document.getElementById('settings-window');
+            if (currentUser) {
+                document.getElementById('settings-display-name').textContent = currentUser.displayName;
+                document.getElementById('settings-avatar').src = profileState.avatarUrl || `https://api.dicebear.com/9.x/glass/svg?seed=${encodeURIComponent(currentUser.username)}`;
+            }
+            const search = document.getElementById('settings-search');
+            if (search) {
+                search.value = '';
+                filterSettingsNav('');
+            }
+            setSettingsTab('account');
+            win.classList.remove('hidden');
+            win.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeSettings() {
+            const win = document.getElementById('settings-window');
+            win.classList.add('hidden');
+            win.classList.remove('flex');
+        }
+
+        // ===== ОКНО РЕДАКТОРА ПРОФИЛЯ =====
+        let profileState = {
+            banner: '#09090b',
+            bio: '',
+            hobby: '',
+            note: '',
+            boardTab: 'board',
+            avatarUrl: '',
+            recentAvatars: [],
+        };
+
+        function applyAvatar(url) {
+            profileState.avatarUrl = url;
+            const ids = ['my-avatar', 'settings-avatar', 'pe-card-avatar'];
+            ids.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.src = url;
+            });
+            if (!profileState.recentAvatars.includes(url)) {
+                profileState.recentAvatars.unshift(url);
+                if (profileState.recentAvatars.length > 6) profileState.recentAvatars.pop();
+            }
+            saveAppState();
+            syncUserProfileToServer();
+        }
+
+        function openAvatarPicker() {
+            const backdrop = document.getElementById('modal-backdrop');
+            const box = document.getElementById('modal-box');
+            const recents = profileState.recentAvatars.length
+                ? profileState.recentAvatars.map(url => `
+                    <button type="button" onclick="selectRecentAvatar('${url}')" class="w-12 h-12 rounded-full overflow-hidden ring-2 ring-transparent hover:ring-white/60 transition-all shrink-0 bg-surface-rail">
+                        <img src="${url}" alt="Recent avatar" class="w-full h-full object-cover">
+                    </button>
+                `).join('')
+                : `<p class="text-xs text-zinc-500">Вы ещё не выбирали аватары.</p>`;
+
+            box.innerHTML = `
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-lg font-bold text-white">Выберите изображение</h3>
+                    <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition-colors">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3 mb-5">
+                    <label class="cursor-pointer h-36 rounded-xl bg-surface-rail hover:bg-white/10 border border-white/10 flex flex-col items-center justify-center gap-2 text-center p-3 transition-colors">
+                        <i data-lucide="image-plus" class="w-7 h-7 text-zinc-200"></i>
+                        <span class="text-xs font-semibold text-white">Загрузить изображение</span>
+                        <input type="file" accept="image/*" class="hidden" onchange="handleAvatarFile(event, 'image')">
+                    </label>
+                    <label class="cursor-pointer h-36 rounded-xl bg-surface-rail hover:bg-white/10 border border-white/10 flex flex-col items-center justify-center gap-2 text-center p-3 transition-colors">
+                        <i data-lucide="clapperboard" class="w-7 h-7 text-zinc-200"></i>
+                        <span class="text-xs font-semibold text-white">Загрузить видео</span>
+                        <input type="file" accept="video/*" class="hidden" onchange="handleAvatarFile(event, 'video')">
+                    </label>
+                </div>
+
+                <div>
+                    <div class="text-xs font-bold text-white mb-0.5">Недавние аватары</div>
+                    <div class="text-[11px] text-zinc-400 mb-3">Просмотрите 6 ваших последних загруженных аватаров.</div>
+                    <div class="flex items-center gap-2.5 flex-wrap">
+                        ${recents}
+                    </div>
+                </div>
+            `;
+            backdrop.classList.remove('hidden');
+            backdrop.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function handleAvatarFile(event, kind) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            if (kind === 'video') {
+                showToast(`Видео «${file.name}» выбрано`, 'success');
+                closeModal();
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                applyAvatar(e.target.result);
+                closeModal();
+                showToast('Аватар обновлён', 'success');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function selectRecentAvatar(url) {
+            applyAvatar(url);
+            closeModal();
+            showToast('Аватар обновлён', 'success');
+        }
+
+        function openProfileEditor() {
+            const win = document.getElementById('profile-editor-window');
+            syncProfileEditorUI();
+            setProfileBoardTab(profileState.boardTab);
+            win.classList.remove('hidden');
+            win.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeProfileEditor() {
+            const win = document.getElementById('profile-editor-window');
+            win.classList.add('hidden');
+            win.classList.remove('flex');
+        }
+
+        function syncProfileEditorUI() {
+            const displayName = currentUser ? currentUser.displayName : 'Пользователь';
+            const username = currentUser ? currentUser.username : 'username';
+            const avatarUrl = profileState.avatarUrl || `https://api.dicebear.com/9.x/glass/svg?seed=${encodeURIComponent(username)}`;
+
+            const cardName = document.getElementById('pe-card-display-name');
+            if (cardName) cardName.textContent = displayName;
+            const styleName = document.getElementById('pe-name-style');
+            if (styleName) styleName.textContent = displayName;
+            const cardUser = document.getElementById('pe-card-username');
+            if (cardUser) cardUser.textContent = username;
+            const cardAvatar = document.getElementById('pe-card-avatar');
+            if (cardAvatar) cardAvatar.src = avatarUrl;
+            const banner = document.getElementById('pe-banner');
+            if (banner) banner.style.backgroundColor = profileState.banner;
+            const bio = document.getElementById('pe-bio');
+            if (bio) bio.value = profileState.bio || '';
+            const hobby = document.getElementById('pe-hobby');
+            if (hobby) hobby.value = profileState.hobby || '';
+            const note = document.getElementById('pe-note');
+            if (note) note.value = profileState.note || '';
+        }
+
+        function setProfileBanner(color) {
+            profileState.banner = color;
+            const banner = document.getElementById('pe-banner');
+            if (banner) banner.style.backgroundColor = color;
+            saveAppState();
+            showToast('Цвет баннера обновлён', 'success');
+        }
+
+        function saveProfileBio(val) {
+            profileState.bio = val;
+            saveAppState();
+        }
+
+        function saveProfileHobby(val) {
+            profileState.hobby = val;
+            saveAppState();
+        }
+
+        function saveProfileNote(val) {
+            profileState.note = val;
+            saveAppState();
+        }
+
+        function setProfileBanner(color) {
+            profileState.banner = color;
+            const banner = document.getElementById('pe-banner');
+            if (banner) banner.style.backgroundColor = color;
+            showToast('Цвет баннера обновлён', 'success');
+        }
+
+        function saveProfileBio(val) {
+            profileState.bio = val;
+        }
+
+        function setProfileBoardTab(tab) {
+            profileState.boardTab = tab;
+            document.querySelectorAll('.pe-tab-btn').forEach(btn => {
+                const isActive = btn.dataset.peTab === tab;
+                btn.className = `pe-tab-btn pb-2 -mb-2.5 border-b-2 transition-colors ${isActive ? 'border-white text-white' : 'border-transparent text-zinc-400 hover:text-zinc-200'}`;
+            });
+
+            const container = document.getElementById('pe-board-content');
+            if (!container) return;
+
+            if (tab === 'board') {
+                container.innerHTML = `
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-semibold text-white">Ваши виджеты</span>
+                        <button onclick="showToast('Виджет добавлен', 'success')" class="px-3 py-1.5 rounded-lg bg-surface-elevated hover:bg-white/15 border border-white/10 text-xs font-medium text-white flex items-center gap-1.5 transition-colors">
+                            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                            <span>Добавить виджет</span>
+                        </button>
+                    </div>
+
+                    <div class="rounded-2xl bg-surface-sidebar border border-white/10 p-4">
+                        <div class="text-xs text-zinc-400 mb-3">Рекомендованы для вас</div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <button onclick="showToast('Виджет «Любимая игра» добавлен', 'success')" class="h-20 rounded-xl bg-surface-elevated hover:bg-white/10 border border-white/10 flex flex-col items-center justify-center gap-1 text-white transition-colors">
+                                <i data-lucide="plus-circle" class="w-5 h-5 text-zinc-300"></i>
+                                <span class="text-xs font-semibold">Любимая игра</span>
+                            </button>
+                            <button onclick="showToast('Добавление игры скоро будет доступно', 'info')" class="h-20 rounded-xl bg-surface-elevated hover:bg-white/10 border border-white/10 flex flex-col items-center justify-center gap-1 text-white transition-colors">
+                                <i data-lucide="link" class="w-4 h-4 text-zinc-300"></i>
+                                <span class="text-xs font-semibold">Подключить игру</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="rounded-2xl bg-surface-sidebar border border-white/10 p-4">
+                        <div class="flex items-center justify-between mb-1">
+                            <div class="text-sm font-bold text-white">Мои любимые игры</div>
+                            <button onclick="showToast('Список игр пока пуст', 'info')" class="w-7 h-7 rounded-lg bg-surface-elevated hover:bg-white/15 border border-white/10 flex items-center justify-center text-zinc-300">
+                                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                        <div class="text-xs text-zinc-500 mb-3">Добавьте до 20 игр</div>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                            <div class="aspect-[3/4] rounded-xl bg-surface-elevated border border-dashed border-white/15 flex items-center justify-center text-zinc-600"><i data-lucide="gamepad-2" class="w-6 h-6"></i></div>
+                            <div class="aspect-[3/4] rounded-xl bg-surface-elevated border border-dashed border-white/15 flex items-center justify-center text-zinc-600"><i data-lucide="gamepad-2" class="w-6 h-6"></i></div>
+                            <div class="aspect-[3/4] rounded-xl bg-surface-elevated border border-dashed border-white/15 flex items-center justify-center text-zinc-600"><i data-lucide="gamepad-2" class="w-6 h-6"></i></div>
+                            <div class="aspect-[3/4] rounded-xl bg-surface-elevated border border-dashed border-white/15 flex items-center justify-center text-zinc-600"><i data-lucide="gamepad-2" class="w-6 h-6"></i></div>
+                        </div>
+                    </div>
+
+                    <div class="rounded-2xl bg-surface-sidebar border border-white/10 p-4">
+                        <div class="flex items-center justify-between mb-1">
+                            <div class="text-sm font-bold text-white">Хочу поиграть</div>
+                            <button onclick="showToast('Добавление игр в список желаемого', 'info')" class="w-7 h-7 rounded-lg bg-surface-elevated hover:bg-white/15 border border-white/10 flex items-center justify-center text-zinc-300">
+                                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                        <div class="text-xs text-zinc-500">Добавьте до 20 игр</div>
+                    </div>
+                `;
+            } else if (tab === 'activity') {
+                container.innerHTML = `
+                    <div class="rounded-2xl bg-surface-sidebar border border-white/10 p-8 text-center text-zinc-400">
+                        <i data-lucide="activity" class="w-8 h-8 mx-auto mb-2 opacity-50"></i>
+                        <div class="text-sm font-semibold text-white">Нет недавней активности</div>
+                        <p class="text-xs text-zinc-500 mt-1">Ваша игровая и голосовая активность появится здесь.</p>
+                    </div>
+                `;
+            } else {
+                container.innerHTML = `
+                    <div class="rounded-2xl bg-surface-sidebar border border-white/10 p-8 text-center text-zinc-400">
+                        <i data-lucide="bookmark" class="w-8 h-8 mx-auto mb-2 opacity-50"></i>
+                        <div class="text-sm font-semibold text-white">Вишлист пуст</div>
+                        <p class="text-xs text-zinc-500 mt-1">Добавляйте сюда игры и предметы, которые хотите получить.</p>
+                    </div>
+                `;
+            }
+            lucide.createIcons();
+        }
+
+        function openEditProfileModal(field) {
+            const backdrop = document.getElementById('modal-backdrop');
+            const box = document.getElementById('modal-box');
+            const isName = field === 'displayName';
+            const currentVal = currentUser ? (isName ? currentUser.displayName : currentUser.username) : '';
+
+            box.innerHTML = `
+                <h3 class="text-lg font-bold text-white mb-1">${isName ? 'Изменить Display Name' : 'Изменить Username'}</h3>
+                <p class="text-xs text-zinc-400 mb-4">${isName ? 'Укажите новое отображаемое имя.' : 'Только строчные (маленькие) буквы и цифры.'}</p>
+                <input id="edit-profile-input" type="text" value="${currentVal}" ${!isName ? 'oninput="this.value=this.value.toLowerCase()"' : ''} class="w-full px-3.5 py-2.5 rounded-xl bg-surface-rail border border-white/10 text-sm text-white outline-none focus:border-white/40 mb-4">
+                <div class="flex justify-end gap-2">
+                    <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-medium text-zinc-300 hover:bg-white/10">Отмена</button>
+                    <button onclick="saveProfileEdit('${field}')" class="px-4 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-semibold">Сохранить</button>
+                </div>
+            `;
+            backdrop.classList.remove('hidden');
+            backdrop.classList.add('flex');
+            const inp = document.getElementById('edit-profile-input');
+            if (inp) inp.focus();
+        }
+
+        function saveProfileEdit(field) {
+            const val = document.getElementById('edit-profile-input').value.trim();
+            if (!val) return showToast('Поле не может быть пустым', 'error');
+            if (!currentUser) currentUser = { displayName: 'Пользователь', username: 'user' };
+
+            if (field === 'displayName') {
+                currentUser.displayName = val;
+                document.getElementById('my-display-name').textContent = val;
+                document.getElementById('settings-display-name').textContent = val;
+                showToast('Display Name обновлён', 'success');
+            } else {
+                const clean = val.toLowerCase().replace(/^@/, '');
+                if (clean !== currentUser.username && takenUsernames.includes(clean)) {
+                    return showToast(`Юзернейм «@${clean}» уже занят`, 'error');
+                }
+                currentUser.username = clean;
+                if (!takenUsernames.includes(clean)) takenUsernames.push(clean);
+                document.getElementById('my-status-text').textContent = `@${clean}`;
+                const avatarUrl = `https://api.dicebear.com/9.x/glass/svg?seed=${encodeURIComponent(clean)}`;
+                document.getElementById('my-avatar').src = avatarUrl;
+                document.getElementById('settings-avatar').src = avatarUrl;
+                showToast('Username обновлён', 'success');
+            }
+            closeModal();
+            saveAppState();
+            syncUserProfileToServer();
+            setSettingsTab('account');
+            syncProfileEditorUI();
+        }
+
+        function toggleSettingPref(key, tab) {
+            settingsPrefs[key] = !settingsPrefs[key];
+            setSettingsTab(tab);
+            showToast('Настройка сохранена', 'success');
+        }
+
+        function setSettingsTab(tab) {
+            const titleEl = document.getElementById('settings-header-title');
+            const contentEl = document.getElementById('settings-content');
+
+            document.querySelectorAll('.settings-nav-btn').forEach(btn => {
+                const isActive = btn.dataset.settingsTab === tab || (btn.dataset.settingsTab === 'account' && (tab === 'security' || tab === 'status'));
+                btn.className = `settings-nav-btn w-full flex items-center gap-2.5 px-3 py-2 rounded-lg transition-colors ${isActive ? 'font-medium bg-white/10 text-white' : 'text-zinc-400 hover:text-white hover:bg-white/5'}`;
+            });
+
+            document.querySelectorAll('.settings-sub-btn').forEach(btn => {
+                const isSubActive = btn.dataset.settingsSub === tab;
+                btn.className = `settings-sub-btn w-full text-left px-2 py-1.5 rounded-md hover:bg-white/5 transition-colors ${isSubActive ? 'text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'}`;
+            });
+
+            const displayName = currentUser ? currentUser.displayName : 'Пользователь';
+            const username = currentUser ? currentUser.username : 'username';
+
+            if (tab === 'account') {
+                titleEl.textContent = 'Учётная запись';
+                contentEl.innerHTML = `
+                    <div class="space-y-8 animate-fade-in">
+                        <div>
+                            <h3 class="text-xl font-bold text-white mb-6">Информация об учётной записи</h3>
+                            <div class="divide-y divide-white/[0.06]">
+                                <div class="py-4 flex items-center justify-between gap-4">
+                                    <div class="min-w-0">
+                                        <div class="text-sm font-medium text-white">Отображаемое имя</div>
+                                    </div>
+                                    <div class="flex items-center gap-4 shrink-0">
+                                        <span class="text-sm text-zinc-300">${displayName}</span>
+                                        <button onclick="openEditProfileModal('displayName')" class="px-4 py-1.5 rounded-lg bg-surface-elevated hover:bg-white/15 border border-white/10 text-xs font-medium text-white transition-colors">Изменить</button>
+                                    </div>
+                                </div>
+                                <div class="py-4 flex items-center justify-between gap-4">
+                                    <div class="min-w-0">
+                                        <div class="text-sm font-medium text-white">Имя пользователя</div>
+                                    </div>
+                                    <div class="flex items-center gap-4 shrink-0">
+                                        <span class="text-sm text-zinc-300">${username}</span>
+                                        <button onclick="openEditProfileModal('username')" class="px-4 py-1.5 rounded-lg bg-surface-elevated hover:bg-white/15 border border-white/10 text-xs font-medium text-white transition-colors">Изменить</button>
+                                    </div>
+                                </div>
+                                <div class="py-4 flex items-center justify-between gap-4">
+                                    <div class="min-w-0">
+                                        <div class="text-sm font-medium text-white">Хостинг</div>
+                                    </div>
+                                    <div class="flex items-center gap-4 shrink-0">
+                                        <span class="text-xs px-2.5 py-1 rounded-full bg-white/10 text-zinc-200 font-medium">Render.com Ready</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="pt-6 border-t border-white/[0.08]">
+                            <h3 class="text-xl font-bold text-white mb-6">Безопасность</h3>
+                            <div class="divide-y divide-white/[0.06]">
+                                <div class="py-4 flex items-center justify-between gap-4">
+                                    <div class="text-sm font-medium text-white">Вход без пароля</div>
+                                    <span class="text-xs text-zinc-300 font-medium">Включено</span>
+                                </div>
+                                <div class="py-4 flex items-center justify-between gap-4">
+                                    <div class="text-sm font-medium text-white">Активные сеансы</div>
+                                    <span class="text-xs text-zinc-400">1 устройство</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            } else if (tab === 'security') {
+                titleEl.textContent = 'Безопасность';
+                contentEl.innerHTML = `
+                    <div class="space-y-4 animate-fade-in">
+                        <h3 class="text-xl font-bold text-white mb-2">Безопасность</h3>
+                        <div class="p-4 rounded-xl bg-surface-elevated border border-white/5 flex items-center justify-between">
+                            <div>
+                                <div class="text-sm font-medium text-white">Вход без пароля</div>
+                                <div class="text-xs text-zinc-400 mt-0.5">Aether использует только Display Name и Username.</div>
+                            </div>
+                            <span class="px-2.5 py-1 rounded-full bg-white/10 text-xs text-white">Активно</span>
+                        </div>
+                    </div>
+                `;
+            } else if (tab === 'status') {
+                titleEl.textContent = 'Статус учётной записи';
+                contentEl.innerHTML = `
+                    <div class="space-y-4 animate-fade-in">
+                        <h3 class="text-xl font-bold text-white mb-2">Статус учётной записи</h3>
+                        <div class="p-4 rounded-xl bg-surface-elevated border border-white/5">
+                            <div class="text-sm font-semibold text-white">Всё отлично!</div>
+                            <div class="text-xs text-zinc-400 mt-1">На вашем аккаунте @${username} нет никаких ограничений.</div>
+                        </div>
+                    </div>
+                `;
+            } else if (tab === 'privacy') {
+                titleEl.textContent = 'Данные и конфиденциальность';
+                contentEl.innerHTML = `
+                    <div class="space-y-4 animate-fade-in">
+                        <h3 class="text-xl font-bold text-white mb-2">Данные и конфиденциальность</h3>
+                        <p class="text-sm text-zinc-400">Все данные в этой версии Aether хранятся локально в вашем браузере и никуда не отправляются.</p>
+                    </div>
+                `;
+            } else if (tab === 'messages') {
+                titleEl.textContent = 'Разрешения для сообщений';
+                contentEl.innerHTML = `
+                    <div class="space-y-4 animate-fade-in">
+                        <h3 class="text-xl font-bold text-white mb-2">Разрешения для сообщений</h3>
+                        <button onclick="toggleSettingPref('allowServerDMs', 'messages')" class="w-full p-4 rounded-xl bg-surface-elevated hover:bg-white/5 border border-white/5 flex items-center justify-between transition-colors">
+                            <span class="text-sm text-zinc-200">Разрешать личные сообщения от участников серверов</span>
+                            <span class="px-3 py-1 rounded-full ${settingsPrefs.allowServerDMs ? 'bg-white text-black' : 'bg-zinc-700 text-zinc-300'} text-xs font-semibold">${settingsPrefs.allowServerDMs ? 'Вкл' : 'Выкл'}</span>
+                        </button>
+                    </div>
+                `;
+            } else if (tab === 'notifications') {
+                titleEl.textContent = 'Уведомления';
+                contentEl.innerHTML = `
+                    <div class="space-y-3 animate-fade-in">
+                        <h3 class="text-xl font-bold text-white mb-2">Уведомления</h3>
+                        <button onclick="toggleSettingPref('soundNotifications', 'notifications')" class="w-full p-4 rounded-xl bg-surface-elevated hover:bg-white/5 border border-white/5 flex items-center justify-between transition-colors">
+                            <span class="text-sm text-zinc-200">Звуковые уведомления</span>
+                            <span class="px-3 py-1 rounded-full ${settingsPrefs.soundNotifications ? 'bg-white text-black' : 'bg-zinc-700 text-zinc-300'} text-xs font-semibold">${settingsPrefs.soundNotifications ? 'Вкл' : 'Выкл'}</span>
+                        </button>
+                        <button onclick="toggleSettingPref('desktopNotifications', 'notifications')" class="w-full p-4 rounded-xl bg-surface-elevated hover:bg-white/5 border border-white/5 flex items-center justify-between transition-colors">
+                            <span class="text-sm text-zinc-200">Уведомления на рабочем столе</span>
+                            <span class="px-3 py-1 rounded-full ${settingsPrefs.desktopNotifications ? 'bg-white text-black' : 'bg-zinc-700 text-zinc-300'} text-xs font-semibold">${settingsPrefs.desktopNotifications ? 'Вкл' : 'Выкл'}</span>
+                        </button>
+                    </div>
+                `;
+            }
+            lucide.createIcons();
+        }
+
+        function openModal(type) {
+            if (type === 'settings') {
+                openSettings();
+                return;
+            }
+            const backdrop = document.getElementById('modal-backdrop');
+            const box = document.getElementById('modal-box');
+            if (type === 'create-server') {
+                box.innerHTML = `
+                    <h3 class="text-lg font-bold text-white mb-1">Создать свой сервер</h3>
+                    <p class="text-xs text-zinc-400 mb-4">Придумайте название для нового сообщества.</p>
+                    <input id="new-srv-name" type="text" placeholder="Например: Игровой клуб" class="w-full px-3.5 py-2.5 rounded-xl bg-surface-rail border border-white/10 text-sm text-white outline-none focus:border-brand mb-4">
+                    <div class="flex justify-end gap-2">
+                        <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-medium text-zinc-300 hover:bg-white/10">Отмена</button>
+                        <button onclick="createServer()" class="px-4 py-2 rounded-xl bg-brand hover:bg-brand-hover text-xs font-semibold text-white">Создать</button>
+                    </div>
+                `;
+            } else {
+                box.innerHTML = `
+                    <h3 class="text-lg font-bold text-white mb-2">Быстрый переход</h3>
+                    <p class="text-xs text-zinc-400 mb-4">Начните печатать имя друга или выберите сервер из панели слева.</p>
+                    <button onclick="closeModal()" class="w-full py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-medium">Закрыть</button>
+                `;
+            }
+            backdrop.classList.remove('hidden');
+            backdrop.classList.add('flex');
+        }
+
+        function createServer() {
+            const name = document.getElementById('new-srv-name').value.trim();
+            if (!name) return;
+            const id = 's_' + Date.now();
+            servers.push({
+                id,
+                name,
+                badge: 0,
+                color: 'from-brand to-sky-500',
+                letter: name.slice(0, 2).toUpperCase()
+            });
+            closeModal();
+            selectServer(id);
+            showToast(`Сервер «${name}» создан!`, 'success');
+        }
+
+        function closeModal() {
+            const backdrop = document.getElementById('modal-backdrop');
+            backdrop.classList.add('hidden');
+            backdrop.classList.remove('flex');
+        }
+
+        function closeModalOnBackdrop(e) {
+            if (e.target.id === 'modal-backdrop') closeModal();
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const color = type === 'success' ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-200'
+                : type === 'error' ? 'border-rose-500/40 bg-rose-950/90 text-rose-200'
+                : 'border-white/10 bg-surface-elevated/95 text-zinc-200';
+            toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl border ${color} shadow-xl text-xs font-medium animate-fade-in backdrop-blur-md`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => toast.remove(), 3000);
+        }
+
+        function renderAll() {
+            renderServers();
+            renderSidebar();
+            renderCenter();
+        }
+
+        // Запуск приложения
+        window.onload = function () {
+            const hasUser = loadAppState();
+            if (hasUser && currentUser) {
+                document.getElementById('my-display-name').textContent = currentUser.displayName;
+                document.getElementById('my-status-text').textContent = `@${currentUser.username}`;
+                const avatarUrl = profileState.avatarUrl || `https://api.dicebear.com/9.x/glass/svg?seed=${encodeURIComponent(currentUser.username)}`;
+                document.getElementById('my-avatar').src = avatarUrl;
+                document.getElementById('auth-screen').classList.add('hidden');
+                const shell = document.getElementById('app-shell');
+                shell.classList.remove('hidden');
+                shell.classList.add('flex');
+                registerUserOnServer(currentUser);
+                renderAll();
+            }
+            lucide.createIcons();
+        };
+    </script>
+</body>
+</html>
