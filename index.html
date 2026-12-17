@@ -103,41 +103,37 @@
 </head>
 <body class="h-screen w-screen flex flex-col select-none antialiased">
 
-    <!-- Экран регистрации (без почты и пароля) -->
+    <!-- Вход и регистрация -->
     <div id="auth-screen" class="fixed inset-0 z-50 bg-surface-rail flex items-center justify-center p-4">
         <div class="relative w-full max-w-md animate-fade-in">
-            <!-- Монохромная карточка регистрации (0% saturation) -->
             <div class="mono w-full rounded-2xl bg-surface-elevated border border-white/10 shadow-2xl p-6 sm:p-8">
                 <div class="flex flex-col items-center text-center mb-6">
-                    <!-- Пустое место под цветную иконку -->
                     <div class="w-14 h-14 mb-3"></div>
                     <h1 class="text-xl font-bold text-white">Добро пожаловать в Aether</h1>
-                    <p class="text-xs text-zinc-400 mt-1">Создайте профиль, чтобы начать. Почта и пароль не требуются.</p>
+                    <p id="auth-subtitle" class="text-xs text-zinc-400 mt-1">Создайте аккаунт или войдите. Email не требуется.</p>
                 </div>
-
-                <form onsubmit="handleRegister(event)" class="space-y-4">
-                    <div>
+                <form id="auth-form" onsubmit="handleAuthSubmit(event)" class="space-y-4">
+                    <div id="auth-display-name-wrap">
                         <label for="reg-display-name" class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Display Name</label>
-                        <input id="reg-display-name" type="text" required placeholder="Например: Алексей" class="w-full h-11 px-3.5 rounded-xl bg-surface-rail border border-white/10 focus:border-white/40 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors">
+                        <input id="reg-display-name" type="text" required maxlength="40" autocomplete="name" placeholder="Например: Алексей" class="w-full h-11 px-3.5 rounded-xl bg-surface-rail border border-white/10 focus:border-white/40 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors">
                     </div>
-
                     <div>
                         <label for="reg-username" class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Username</label>
-                        <input id="reg-username" type="text" required oninput="enforceLowercaseUsername(this)" placeholder="Например: alex_99" class="w-full h-11 px-3.5 rounded-xl bg-surface-rail border border-white/10 focus:border-white/40 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors">
-                        <p id="reg-warning" class="hidden text-xs text-zinc-300 bg-white/5 border border-white/15 rounded-lg px-3 py-2 mt-2">Username может содержать только строчные (маленькие) буквы.</p>
-                        <p id="reg-error" class="hidden text-xs text-zinc-200 bg-white/10 border border-white/20 rounded-lg px-3 py-2 mt-2"></p>
+                        <input id="reg-username" type="text" required minlength="3" maxlength="24" autocomplete="username" oninput="enforceLowercaseUsername(this)" placeholder="Например: alex_99" class="w-full h-11 px-3.5 rounded-xl bg-surface-rail border border-white/10 focus:border-white/40 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors">
+                        <p id="reg-warning" class="hidden text-xs text-zinc-300 bg-white/5 border border-white/15 rounded-lg px-3 py-2 mt-2">Username будет сохранён строчными буквами; разрешены буквы, цифры и _.</p>
                     </div>
-
-                    <button type="submit" class="w-full h-11 rounded-xl bg-white text-black hover:bg-zinc-200 text-sm font-semibold transition-colors mt-2">
-                        Зарегистрироваться
-                    </button>
+                    <div>
+                        <label id="auth-password-label" for="auth-password" class="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">Password</label>
+                        <input id="auth-password" type="password" required minlength="12" maxlength="72" autocomplete="new-password" placeholder="Минимум 12 символов" class="w-full h-11 px-3.5 rounded-xl bg-surface-rail border border-white/10 focus:border-white/40 text-sm text-white placeholder:text-zinc-600 outline-none transition-colors">
+                    </div>
+                    <p id="auth-error" class="hidden text-xs text-zinc-200 bg-white/10 border border-white/20 rounded-lg px-3 py-2"></p>
+                    <button id="auth-submit" type="submit" class="w-full h-11 rounded-xl bg-white text-black hover:bg-zinc-200 text-sm font-semibold transition-colors mt-2">Создать аккаунт</button>
                     <div class="text-center pt-1">
-                        <span class="text-xs text-zinc-400">Уже есть аккаунт? </span>
-                        <button type="button" onclick="showToast('Вход по существующему аккаунту пока в разработке', 'info')" class="text-xs text-white hover:underline font-medium transition-colors">Войти</button>
+                        <span id="auth-mode-prompt" class="text-xs text-zinc-400">Уже есть аккаунт? </span>
+                        <button id="auth-mode-toggle" type="button" onclick="toggleAuthMode()" class="text-xs text-white hover:underline font-medium transition-colors">Войти</button>
                     </div>
                 </form>
             </div>
-
             <!-- Цветная иконка поверх монохромной карточки -->
             <div class="pointer-events-none absolute top-6 sm:top-8 left-1/2 -translate-x-1/2 w-14 h-14 flex items-center justify-center">
                 <img id="auth-icon" src="https://raw.githubusercontent.com/akrion456/aetherchat/refs/heads/main/icon.png" alt="Aether Icon" class="w-14 h-14 object-contain">
@@ -378,15 +374,13 @@
         let pendingRequests = [];
         const messagesStore = {};
 
-        const socket = typeof io === 'function' ? io() : null;
+        const socket = typeof io === 'function' ? io({ autoConnect: false }) : null;
         let socketConnected = false;
 
         if (socket) {
             socket.on('connect', () => {
                 socketConnected = true;
-                if (currentUser && currentUser.username) {
-                    registerUserOnServer(currentUser);
-                }
+                if (currentUser) syncUserProfileToServer();
             });
 
             socket.on('disconnect', () => {
@@ -423,70 +417,56 @@
             });
         }
 
-        function registerUserOnServer(user) {
-            if (!socket || !user || !user.username) return;
-            const avatar = profileState.avatarUrl || `https://api.dicebear.com/9.x/glass/svg?seed=${encodeURIComponent(user.username)}`;
-            socket.emit('user:register', {
-                username: user.username,
-                displayName: user.displayName,
-                avatar,
-                status: 'online'
-            });
+        async function syncUserProfileToServer() {
+            if (!currentUser) return false;
+            try {
+                const response = await fetch('/api/profile', {
+                    method: 'PATCH',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ displayName: currentUser.displayName })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.error || 'Could not save your profile.');
+                currentUser = data.user;
+                return true;
+            } catch (error) {
+                showToast(error.message || 'Could not save your profile.', 'error');
+                return false;
+            }
         }
 
-        function syncUserProfileToServer() {
-            if (!socket || !currentUser) return;
-            const avatar = profileState.avatarUrl || `https://api.dicebear.com/9.x/glass/svg?seed=${encodeURIComponent(currentUser.username)}`;
-            socket.emit('user:update', {
-                displayName: currentUser.displayName,
-                avatar
-            });
-        }
-
-        // Существующие username (для проверки уникальности при регистрации)
-        const takenUsernames = ['admin', 'rtx4900mgg', 'arix', 'blobbe', 'chotko', 'ethercd', 'artem', 'prazoper'];
-
-        // Текущий зарегистрированный пользователь
+        // Current account comes from the authenticated server session.
         let currentUser = null;
 
-        // Текущее состояние интерфейса
-        // ===== СОХРАНЕНИЕ ДАННЫХ В LOCALSTORAGE =====
-        const STORAGE_KEY = 'aether_user_data_v1';
+        // Only local profile preferences are stored in this browser.
+        const STORAGE_KEY = 'aether_profile_preferences_v2';
 
         function saveAppState() {
             try {
-                const payload = {
-                    currentUser,
-                    takenUsernames,
-                    profileState,
-                };
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+                if (!currentUser) return;
+                localStorage.setItem(STORAGE_KEY + ':' + currentUser.username, JSON.stringify({ profileState }));
             } catch (e) {
-                console.warn('Не удалось сохранить данные:', e);
+                console.warn('Could not save local profile preferences:', e);
             }
         }
 
-        function loadAppState() {
+        function loadAppState(username) {
+            profileState = { ...DEFAULT_PROFILE_STATE, recentAvatars: [] };
             try {
-                const raw = localStorage.getItem(STORAGE_KEY);
-                if (!raw) return false;
+                const raw = localStorage.getItem(STORAGE_KEY + ':' + username);
+                if (!raw) return;
                 const data = JSON.parse(raw);
-                if (data.takenUsernames && Array.isArray(data.takenUsernames)) {
-                    data.takenUsernames.forEach(u => {
-                        if (!takenUsernames.includes(u)) takenUsernames.push(u);
-                    });
-                }
-                if (data.profileState) {
-                    profileState = { ...profileState, ...data.profileState };
-                }
-                if (data.currentUser && data.currentUser.username) {
-                    currentUser = data.currentUser;
-                    return true;
+                if (data.profileState && typeof data.profileState === 'object') {
+                    profileState = {
+                        ...DEFAULT_PROFILE_STATE,
+                        ...data.profileState,
+                        recentAvatars: Array.isArray(data.profileState.recentAvatars) ? data.profileState.recentAvatars.slice(0, 6) : []
+                    };
                 }
             } catch (e) {
-                console.warn('Не удалось загрузить данные:', e);
+                console.warn('Could not load local profile preferences:', e);
             }
-            return false;
         }
 
         const state = {
@@ -522,58 +502,120 @@
             }
         }
 
-        function handleRegister(e) {
+        let authMode = 'register';
+
+        function setAuthError(message) {
+            const errorEl = document.getElementById('auth-error');
+            if (!errorEl) return;
+            errorEl.textContent = message || '';
+            errorEl.classList.toggle('hidden', !message);
+        }
+
+        function toggleAuthMode() {
+            authMode = authMode === 'register' ? 'login' : 'register';
+            const isRegister = authMode === 'register';
+            document.getElementById('auth-display-name-wrap').classList.toggle('hidden', !isRegister);
+            document.getElementById('reg-display-name').required = isRegister;
+            document.getElementById('auth-password').setAttribute('autocomplete', isRegister ? 'new-password' : 'current-password');
+            if (isRegister) {
+                document.getElementById('auth-password').setAttribute('minlength', '12');
+                document.getElementById('auth-password').placeholder = 'Минимум 12 символов';
+            } else {
+                document.getElementById('auth-password').removeAttribute('minlength');
+                document.getElementById('auth-password').placeholder = 'Введите пароль';
+            }
+            document.getElementById('auth-submit').textContent = isRegister ? 'Создать аккаунт' : 'Войти';
+            document.getElementById('auth-mode-prompt').textContent = isRegister ? 'Уже есть аккаунт? ' : 'Нет аккаунта? ';
+            document.getElementById('auth-mode-toggle').textContent = isRegister ? 'Войти' : 'Создать аккаунт';
+            document.getElementById('auth-subtitle').textContent = isRegister
+                ? 'Создайте аккаунт с username и паролем. Email не требуется.'
+                : 'Войдите с username и паролем.';
+            document.getElementById('auth-password').value = '';
+            setAuthError('');
+        }
+
+        async function handleAuthSubmit(e) {
             e.preventDefault();
-            const displayNameInput = document.getElementById('reg-display-name');
-            const usernameInput = document.getElementById('reg-username');
-            const errorEl = document.getElementById('reg-error');
-            const warningEl = document.getElementById('reg-warning');
+            setAuthError('');
 
-            const displayName = displayNameInput.value.trim();
-            const rawUsername = usernameInput.value.trim().replace(/^@/, '');
+            const submitButton = document.getElementById('auth-submit');
+            const displayName = document.getElementById('reg-display-name').value.trim();
+            const username = document.getElementById('reg-username').value.trim().replace(/^@/, '').toLowerCase();
+            const password = document.getElementById('auth-password').value;
+            const body = { username, password };
+            if (authMode === 'register') body.displayName = displayName;
 
-            if (rawUsername !== rawUsername.toLowerCase()) {
-                usernameInput.value = rawUsername.toLowerCase();
-                if (warningEl) warningEl.classList.remove('hidden');
-                errorEl.textContent = 'Username должен быть только в нижнем регистре (маленькие буквы).';
-                errorEl.classList.remove('hidden');
+            submitButton.disabled = true;
+            submitButton.textContent = authMode === 'register' ? 'Создаём аккаунт…' : 'Входим…';
+            try {
+                const response = await fetch('/api/auth/' + authMode, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.error || 'Authentication failed.');
+                document.getElementById('auth-password').value = '';
+                enterAuthenticatedApp(data.user, true);
+            } catch (error) {
+                setAuthError(error.message || 'Could not reach the login service. Try again.');
+            } finally {
+                submitButton.disabled = false;
+                submitButton.textContent = authMode === 'register' ? 'Создать аккаунт' : 'Войти';
+            }
+        }
+
+        function enterAuthenticatedApp(user, showWelcome) {
+            if (!user || !user.username) {
+                setAuthError('The server returned an invalid account response.');
                 return;
             }
-
-            const username = rawUsername.toLowerCase();
-
-            if (!displayName || !username) {
-                errorEl.textContent = 'Заполните Display Name и Username.';
-                errorEl.classList.remove('hidden');
-                return;
-            }
-
-            if (takenUsernames.includes(username)) {
-                errorEl.textContent = `Юзернейм «@${username}» уже занят. Выберите другой.`;
-                errorEl.classList.remove('hidden');
-                return;
-            }
-
-            errorEl.classList.add('hidden');
-            takenUsernames.push(username);
-            currentUser = { displayName, username };
-            saveAppState();
-            registerUserOnServer(currentUser);
-
-            document.getElementById('my-display-name').textContent = displayName;
-            document.getElementById('my-status-text').textContent = `@${username}`;
-            document.getElementById('my-avatar').src = profileState.avatarUrl || `https://api.dicebear.com/9.x/glass/svg?seed=${encodeURIComponent(username)}`;
-
+            currentUser = user;
+            loadAppState(user.username);
+            document.getElementById('my-display-name').textContent = currentUser.displayName;
+            document.getElementById('my-status-text').textContent = '@' + currentUser.username;
+            const avatarUrl = profileState.avatarUrl || user.avatarUrl || 'https://api.dicebear.com/9.x/glass/svg?seed=' + encodeURIComponent(currentUser.username);
+            document.getElementById('my-avatar').src = avatarUrl;
             document.getElementById('auth-screen').classList.add('hidden');
             const shell = document.getElementById('app-shell');
             shell.classList.remove('hidden');
             shell.classList.add('flex');
-
             renderAll();
-            showToast(`Добро пожаловать, ${displayName}!`, 'success');
+            if (socket) socket.connect();
+            if (showWelcome) showToast('Welcome, ' + currentUser.displayName + '!', 'success');
         }
 
-        // ===== РЕНДЕР ПАНЕЛИ СЕРВЕРОВ =====
+        async function handleLogout() {
+            if (!currentUser) return;
+            try {
+                const response = await fetch('/api/auth/logout', {
+                    method: 'POST',
+                    credentials: 'same-origin'
+                });
+                if (!response.ok) throw new Error('Could not sign out. Try again.');
+            } catch (error) {
+                showToast(error.message || 'Could not sign out. Try again.', 'error');
+                return;
+            }
+
+            if (socket) socket.disconnect();
+            socketConnected = false;
+            currentUser = null;
+            friends = [];
+            pendingRequests = [];
+            Object.keys(messagesStore).forEach(key => delete messagesStore[key]);
+            profileState = { ...DEFAULT_PROFILE_STATE, recentAvatars: [] };
+            closeSettings();
+            closeModal();
+            document.getElementById('app-shell').classList.add('hidden');
+            document.getElementById('app-shell').classList.remove('flex');
+            document.getElementById('auth-screen').classList.remove('hidden');
+            document.getElementById('reg-username').value = '';
+            setAuthMode('login');
+        }
+
+
         function renderServers() {
             const list = document.getElementById('servers-list');
             if (!list) {
@@ -1005,7 +1047,7 @@
         }
 
         // ===== ОКНО РЕДАКТОРА ПРОФИЛЯ =====
-        let profileState = {
+        const DEFAULT_PROFILE_STATE = {
             banner: '#09090b',
             bio: '',
             hobby: '',
@@ -1014,6 +1056,7 @@
             avatarUrl: '',
             recentAvatars: [],
         };
+        let profileState = { ...DEFAULT_PROFILE_STATE, recentAvatars: [] };
 
         function applyAvatar(url) {
             profileState.avatarUrl = url;
@@ -1251,54 +1294,45 @@
         }
 
         function openEditProfileModal(field) {
+            if (field !== 'displayName') return showToast('Username changes are not available yet.', 'info');
             const backdrop = document.getElementById('modal-backdrop');
             const box = document.getElementById('modal-box');
-            const isName = field === 'displayName';
-            const currentVal = currentUser ? (isName ? currentUser.displayName : currentUser.username) : '';
+            const currentVal = currentUser ? currentUser.displayName : '';
 
-            box.innerHTML = `
-                <h3 class="text-lg font-bold text-white mb-1">${isName ? 'Изменить Display Name' : 'Изменить Username'}</h3>
-                <p class="text-xs text-zinc-400 mb-4">${isName ? 'Укажите новое отображаемое имя.' : 'Только строчные (маленькие) буквы и цифры.'}</p>
-                <input id="edit-profile-input" type="text" value="${currentVal}" ${!isName ? 'oninput="this.value=this.value.toLowerCase()"' : ''} class="w-full px-3.5 py-2.5 rounded-xl bg-surface-rail border border-white/10 text-sm text-white outline-none focus:border-white/40 mb-4">
-                <div class="flex justify-end gap-2">
-                    <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-medium text-zinc-300 hover:bg-white/10">Отмена</button>
-                    <button onclick="saveProfileEdit('${field}')" class="px-4 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-semibold">Сохранить</button>
-                </div>
-            `;
+            box.innerHTML =
+                '<h3 class="text-lg font-bold text-white mb-1">Изменить Display Name</h3>' +
+                '<p class="text-xs text-zinc-400 mb-4">Укажите новое отображаемое имя.</p>' +
+                '<input id="edit-profile-input" type="text" maxlength="40" value="' + currentVal + '" class="w-full px-3.5 py-2.5 rounded-xl bg-surface-rail border border-white/10 text-sm text-white outline-none focus:border-white/40 mb-4">' +
+                '<div class="flex justify-end gap-2">' +
+                    '<button onclick="closeModal()" class="px-4 py-2 rounded-xl text-xs font-medium text-zinc-300 hover:bg-white/10">Отмена</button>' +
+                    '<button onclick="saveProfileEdit(\'displayName\')" class="px-4 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-semibold">Сохранить</button>' +
+                '</div>';
             backdrop.classList.remove('hidden');
             backdrop.classList.add('flex');
             const inp = document.getElementById('edit-profile-input');
             if (inp) inp.focus();
         }
 
-        function saveProfileEdit(field) {
+        async function saveProfileEdit(field) {
+            if (field !== 'displayName') return;
             const val = document.getElementById('edit-profile-input').value.trim();
-            if (!val) return showToast('Поле не может быть пустым', 'error');
-            if (!currentUser) currentUser = { displayName: 'Пользователь', username: 'user' };
-
-            if (field === 'displayName') {
-                currentUser.displayName = val;
-                document.getElementById('my-display-name').textContent = val;
-                document.getElementById('settings-display-name').textContent = val;
-                showToast('Display Name обновлён', 'success');
-            } else {
-                const clean = val.toLowerCase().replace(/^@/, '');
-                if (clean !== currentUser.username && takenUsernames.includes(clean)) {
-                    return showToast(`Юзернейм «@${clean}» уже занят`, 'error');
-                }
-                currentUser.username = clean;
-                if (!takenUsernames.includes(clean)) takenUsernames.push(clean);
-                document.getElementById('my-status-text').textContent = `@${clean}`;
-                const avatarUrl = `https://api.dicebear.com/9.x/glass/svg?seed=${encodeURIComponent(clean)}`;
-                document.getElementById('my-avatar').src = avatarUrl;
-                document.getElementById('settings-avatar').src = avatarUrl;
-                showToast('Username обновлён', 'success');
+            if (!/^[\p{L}\p{M}\p{N} ._'’-]{1,40}$/u.test(val)) {
+                return showToast('Use 1–40 letters, numbers, spaces, apostrophes, periods, underscores, or hyphens.', 'error');
             }
+            if (!currentUser) return;
+            const previousName = currentUser.displayName;
+            currentUser.displayName = val;
+            const saved = await syncUserProfileToServer();
+            if (!saved) {
+                currentUser.displayName = previousName;
+                return;
+            }
+            document.getElementById('my-display-name').textContent = currentUser.displayName;
+            document.getElementById('settings-display-name').textContent = currentUser.displayName;
             closeModal();
             saveAppState();
-            syncUserProfileToServer();
             setSettingsTab('account');
-            syncProfileEditorUI();
+            showToast('Display Name updated.', 'success');
         }
 
         function toggleSettingPref(key, tab) {
@@ -1346,7 +1380,7 @@
                                     </div>
                                     <div class="flex items-center gap-4 shrink-0">
                                         <span class="text-sm text-zinc-300">${username}</span>
-                                        <button onclick="openEditProfileModal('username')" class="px-4 py-1.5 rounded-lg bg-surface-elevated hover:bg-white/15 border border-white/10 text-xs font-medium text-white transition-colors">Изменить</button>
+
                                     </div>
                                 </div>
                                 <div class="py-4 flex items-center justify-between gap-4">
@@ -1364,14 +1398,21 @@
                             <h3 class="text-xl font-bold text-white mb-6">Безопасность</h3>
                             <div class="divide-y divide-white/[0.06]">
                                 <div class="py-4 flex items-center justify-between gap-4">
-                                    <div class="text-sm font-medium text-white">Вход без пароля</div>
+                                    <div class="text-sm font-medium text-white">Вход по паролю</div>
                                     <span class="text-xs text-zinc-300 font-medium">Включено</span>
                                 </div>
                                 <div class="py-4 flex items-center justify-between gap-4">
-                                    <div class="text-sm font-medium text-white">Активные сеансы</div>
-                                    <span class="text-xs text-zinc-400">1 устройство</span>
+                                    <div class="text-sm font-medium text-white">Текущий сеанс</div>
+                                    <span class="text-xs text-zinc-400">Это устройство</span>
                                 </div>
                             </div>
+                        </div>
+                        <div class="pt-6 border-t border-white/[0.08] flex items-center justify-between gap-4">
+                            <div>
+                                <h3 class="text-sm font-semibold text-white">Выйти из аккаунта</h3>
+                                <p class="text-xs text-zinc-400 mt-1">Этот браузер будет отключён от аккаунта.</p>
+                            </div>
+                            <button onclick="handleLogout()" class="px-4 py-2 rounded-lg bg-surface-elevated hover:bg-white/15 border border-white/10 text-xs font-semibold text-white">Выйти</button>
                         </div>
                     </div>
                 `;
@@ -1382,10 +1423,10 @@
                         <h3 class="text-xl font-bold text-white mb-2">Безопасность</h3>
                         <div class="p-4 rounded-xl bg-surface-elevated border border-white/5 flex items-center justify-between">
                             <div>
-                                <div class="text-sm font-medium text-white">Вход без пароля</div>
-                                <div class="text-xs text-zinc-400 mt-0.5">Aether использует только Display Name и Username.</div>
+                                <div class="text-sm font-medium text-white">Вход по username и паролю</div>
+                                <div class="text-xs text-zinc-400 mt-0.5">Пароли хранятся в виде хэшей. Восстановление пароля пока не настроено.</div>
                             </div>
-                            <span class="px-2.5 py-1 rounded-full bg-white/10 text-xs text-white">Активно</span>
+                            <span class="px-2.5 py-1 rounded-full bg-white/10 text-xs text-white">Включено</span>
                         </div>
                     </div>
                 `;
@@ -1405,7 +1446,7 @@
                 contentEl.innerHTML = `
                     <div class="space-y-4 animate-fade-in">
                         <h3 class="text-xl font-bold text-white mb-2">Данные и конфиденциальность</h3>
-                        <p class="text-sm text-zinc-400">Все данные в этой версии Aether хранятся локально в вашем браузере и никуда не отправляются.</p>
+                        <p class="text-sm text-zinc-400">Аккаунт и хэш пароля хранятся в базе данных сервиса. Настройки профиля остаются в этом браузере. Друзья и сообщения пока хранятся в памяти сервера и могут сброситься при перезапуске.</p>
                     </div>
                 `;
             } else if (tab === 'messages') {
@@ -1510,23 +1551,22 @@
             renderCenter();
         }
 
-        // Запуск приложения
-        window.onload = function () {
-            const hasUser = loadAppState();
-            if (hasUser && currentUser) {
-                document.getElementById('my-display-name').textContent = currentUser.displayName;
-                document.getElementById('my-status-text').textContent = `@${currentUser.username}`;
-                const avatarUrl = profileState.avatarUrl || `https://api.dicebear.com/9.x/glass/svg?seed=${encodeURIComponent(currentUser.username)}`;
-                document.getElementById('my-avatar').src = avatarUrl;
-                document.getElementById('auth-screen').classList.add('hidden');
-                const shell = document.getElementById('app-shell');
-                shell.classList.remove('hidden');
-                shell.classList.add('flex');
-                registerUserOnServer(currentUser);
-                renderAll();
+        // Restore the server-authenticated session on page load.
+        window.onload = async function () {
+            setAuthMode('register');
+            try {
+                const response = await fetch('/api/auth/me', { credentials: 'same-origin' });
+                if (response.ok) {
+                    const data = await response.json();
+                    enterAuthenticatedApp(data.user, false);
+                } else if (response.status !== 401) {
+                    const data = await response.json().catch(() => ({}));
+                    setAuthError(data.error || 'The login service is not ready yet.');
+                }
+            } catch (error) {
+                setAuthError('Could not reach the login service. Try again in a moment.');
             }
-            lucide.createIcons();
-        };
-    </script>
+            if (window.lucide) lucide.createIcons();
+        };    </script>
 </body>
 </html>
